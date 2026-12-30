@@ -201,13 +201,18 @@ function inferCellType(value, { dateFormat } = {}) {
 
 const MINUS = "[-−–]";
 const AMOUNT = "(?:\\d+|\\d{1,3}(?:,\\d{3})+)(?:\\.\\d+)?";
+// 1.200 € is 1200 in much of Europe and Latin America, but 1.2 when read with a
+// decimal point. The value alone does not say which, so it stays text.
+const CURRENCY_AMOUNT = `(?![1-9]\\d{0,2}\\.\\d{3}(?!\\d))${AMOUNT}`;
 const CURRENCY_SYMBOL = "(?:[A-Z]{1,3}\\$|[$€£¥₹₩₽₺₪₫₱฿₦₴])";
 const PLAIN_RE = new RegExp(`^${AMOUNT}$`);
 const PERCENT_RE = new RegExp(`^(${AMOUNT})%$`);
 const CURRENCY_BEFORE_RE = new RegExp(
-  `^${CURRENCY_SYMBOL}\\s*(${MINUS}?)(${AMOUNT})$`
+  `^${CURRENCY_SYMBOL}\\s*(${MINUS}?)(${CURRENCY_AMOUNT})$`
 );
-const CURRENCY_AFTER_RE = new RegExp(`^(${AMOUNT})\\s*${CURRENCY_SYMBOL}$`);
+const CURRENCY_AFTER_RE = new RegExp(
+  `^(${CURRENCY_AMOUNT})\\s*${CURRENCY_SYMBOL}$`
+);
 
 /**
  * Reads a cell as a number the way it would be typed into a spreadsheet:
