@@ -169,6 +169,18 @@ describe("PGVector vector counts", () => {
     });
   });
 
+  it("checks that a namespace exists without counting its vectors", async () => {
+    const pgvector = new PGVectorClass();
+    const query = jest
+      .fn()
+      .mockResolvedValueOnce({ rows: [{ exists: true }] })
+      .mockResolvedValueOnce({ rows: [{ exists: false }] });
+
+    expect(await pgvector.namespaceExists({ query }, "workspace")).toBe(true);
+    expect(await pgvector.namespaceExists({ query }, "other")).toBe(false);
+    expect(query.mock.calls[0][0]).not.toContain("COUNT");
+  });
+
   it("does not delete an empty namespace", async () => {
     const pgvector = new PGVectorClass();
     mockCount(pgvector, "0");

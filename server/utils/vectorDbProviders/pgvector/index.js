@@ -527,10 +527,10 @@ class PGVector extends VectorDatabase {
   async namespaceExists(connection, namespace = null) {
     if (!namespace) throw new Error("No namespace provided");
     const result = await connection.query(
-      `SELECT COUNT(id) FROM "${PGVector.tableName()}" WHERE namespace = $1 LIMIT 1`,
+      `SELECT EXISTS(SELECT 1 FROM "${PGVector.tableName()}" WHERE namespace = $1)`,
       [namespace]
     );
-    return Number(result.rows[0].count) > 0;
+    return result.rows[0].exists;
   }
 
   /**
