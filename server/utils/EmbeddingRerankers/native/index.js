@@ -7,6 +7,10 @@ class NativeEmbeddingReranker {
   // for the life of the app. Callers pass as many documents as they like.
   static maxBatchSize = 10;
 
+  // The model reads at most 512 tokens of query and document together, so longer
+  // documents are scored in passages of this many characters.
+  static maxPassageLength = 1_500;
+
   static #model = null;
   static #tokenizer = null;
   static #transformers = null;
@@ -219,6 +223,23 @@ class NativeEmbeddingReranker {
   }
 
   /**
+   * Splits a document into passages that fit the model's window, breaking at spaces when possible.
+   * @param {string} text
+   * @returns {string[]}
+   */
+  #splitPassages(text) {
+    const max = NativeEmbeddingReranker.maxPassageLength;
+    const passages = [];
+    while (text.length > max) {
+      const space = text.lastIndexOf(" ", max);
+      const end = space > max / 2 ? space : max;
+      passages.push(text.slice(0, end));
+      text = text.slice(end);
+    }
+    return [...passages, text];
+  }
+
+  /**
    * Reranks a list of documents based on the query.
    * @param {string} query - The query to rerank the documents against.
    * @param {{text: string}[]} documents - The list of document text snippets to rerank. Should be output from a vector search.
@@ -233,19 +254,24 @@ class NativeEmbeddingReranker {
 
     const start = Date.now();
     this.log(`Reranking ${documents.length} documents...`);
+    // The answer can be anywhere in a long document, so score all of its passages
+    const passages = documents.flatMap(({ text }, id) =>
+      this.#splitPassages(text).map((passage) => ({ id, passage }))
+    );
+    const scores = new Array(documents.length).fill(0);
+
     // Scored in batches to bound peak memory - see maxBatchSize
-    const scored = [];
     for (
       let offset = 0;
-      offset < documents.length;
+      offset < passages.length;
       offset += NativeEmbeddingReranker.maxBatchSize
     ) {
-      const batch = documents.slice(
+      const batch = passages.slice(
         offset,
         offset + NativeEmbeddingReranker.maxBatchSize
       );
       const inputs = tokenizer(new Array(batch.length).fill(query), {
-        text_pair: batch.map((doc) => doc.text),
+        text_pair: batch.map(({ passage }) => passage),
         padding: true,
         truncation: true,
       });
@@ -254,17 +280,18 @@ class NativeEmbeddingReranker {
         .sigmoid()
         .tolist()
         .forEach(([score], i) => {
-          scored.push({
-            // Offset so ids index the caller's array, not the batch
-            rerank_corpus_id: offset + i,
-            rerank_score: score,
-            ...documents[offset + i],
-          });
+          const { id } = batch[i];
+          scores[id] = Math.max(scores[id], score);
         });
     }
 
     // Sort once across all batches so topK is global, not per-batch
-    const reranked = scored
+    const reranked = documents
+      .map((doc, id) => ({
+        rerank_corpus_id: id,
+        rerank_score: scores[id],
+        ...doc,
+      }))
       .sort((a, b) => b.rerank_score - a.rerank_score)
       .slice(0, options.topK);
 
