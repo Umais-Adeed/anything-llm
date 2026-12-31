@@ -40,10 +40,11 @@ const SUPPORTED_NATIVE_EMBEDDING_MODELS = {
   "MintplexLabs/multilingual-e5-small": {
     maxConcurrentChunks: 5,
     // Right now, this is NOT the token length, and is instead the number of characters
-    // that can be processed in a single pass. So we override to 1,000 characters.
-    // roughtly the max number of tokens assuming 2 characters per token. (undershooting)
+    // that can be processed in a single pass. So we override to 650 characters.
+    // Chinese averages only ~1.5 characters per token, and the prefix and document header
+    // are added on top. Longer chunks lose everything past the model's 512 tokens.
     // embeddingMaxChunkLength: 512, (from the model card)
-    embeddingMaxChunkLength: 1_000,
+    embeddingMaxChunkLength: 650,
     chunkPrefix: "passage: ",
     queryPrefix: "query: ",
     apiInfo: {
