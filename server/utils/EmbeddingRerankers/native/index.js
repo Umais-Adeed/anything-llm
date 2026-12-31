@@ -1,5 +1,6 @@
 const path = require("path");
 const fs = require("fs");
+const { toChunks } = require("../../helpers");
 
 class NativeEmbeddingReranker {
   // Memory per model call scales with batch size, and onnxruntime-node never
@@ -233,17 +234,18 @@ class NativeEmbeddingReranker {
 
     const start = Date.now();
     this.log(`Reranking ${documents.length} documents...`);
+    // Every document in a batch is padded to the longest one in it, so documents
+    // of similar length go together. Ids still index the caller's array.
+    const byLength = documents
+      .map((doc, i) => ({ ...doc, rerank_corpus_id: i }))
+      .sort((a, b) => a.text.length - b.text.length);
+
     // Scored in batches to bound peak memory - see maxBatchSize
     const scored = [];
-    for (
-      let offset = 0;
-      offset < documents.length;
-      offset += NativeEmbeddingReranker.maxBatchSize
-    ) {
-      const batch = documents.slice(
-        offset,
-        offset + NativeEmbeddingReranker.maxBatchSize
-      );
+    for (const batch of toChunks(
+      byLength,
+      NativeEmbeddingReranker.maxBatchSize
+    )) {
       const inputs = tokenizer(new Array(batch.length).fill(query), {
         text_pair: batch.map((doc) => doc.text),
         padding: true,
@@ -254,18 +256,17 @@ class NativeEmbeddingReranker {
         .sigmoid()
         .tolist()
         .forEach(([score], i) => {
-          scored.push({
-            // Offset so ids index the caller's array, not the batch
-            rerank_corpus_id: offset + i,
-            rerank_score: score,
-            ...documents[offset + i],
-          });
+          scored.push({ rerank_score: score, ...batch[i] });
         });
     }
 
     // Sort once across all batches so topK is global, not per-batch
     const reranked = scored
-      .sort((a, b) => b.rerank_score - a.rerank_score)
+      .sort(
+        (a, b) =>
+          b.rerank_score - a.rerank_score ||
+          a.rerank_corpus_id - b.rerank_corpus_id
+      )
       .slice(0, options.topK);
 
     this.log(
