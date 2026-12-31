@@ -20,6 +20,9 @@ class GeminiEmbedder {
     });
 
     this.maxConcurrentChunks = 4;
+    // Requests in flight at once. With only 4 chunks per request a large document
+    // needs hundreds of them, and sending all together runs into Gemini's rate limit.
+    this.maxParallelRequests = 10;
 
     // https://ai.google.dev/gemini-api/docs/models/gemini#text-embedding-and-embedding
     this.embeddingMaxChunkLength = MODEL_MAP[this.model] || 2_048;
@@ -96,6 +99,8 @@ class GeminiEmbedder {
             });
         })
       );
+      if (embeddingRequests.length % this.maxParallelRequests === 0)
+        await Promise.all(embeddingRequests);
     }
 
     const { data = [], error = null } = await Promise.all(
